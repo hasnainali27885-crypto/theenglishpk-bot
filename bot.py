@@ -118,6 +118,64 @@ last_grammar = {}
 last_idiom = {}
 last_ielts = {}
 
+CAPABILITIES_TEXT = (
+    "I can help you with:\n"
+    "📖 Vocabulary - /word (Beginner to Advanced words)\n"
+    "✏️ Grammar - /grammar (Beginner, Intermediate, Advanced)\n"
+    "🎯 IELTS - /ielts (Beginner, Intermediate, Advanced)\n"
+    "❓ Quiz - /quiz (English quiz with explanation)\n"
+    "📚 Lesson - /lesson (today's lesson + live class)\n"
+    "Just ask me any English question, or tap a command above."
+)
+
+GRAMMAR_LEVELS = {
+    "Beginner": [
+        ("Present Simple", "Use for daily habits. I eat. She eats. Add -s with he/she/it.", "I speak English every day. She speaks English every day."),
+        ("Past Simple", "Use for finished past. Add -ed, or use went, saw, ate.", "I went to school yesterday. She watched a movie."),
+        ("Articles a / an / the", "Use 'a' before consonant, 'an' before vowel, 'the' for a specific thing.", "a book, an apple, the book on the table."),
+        ("Pronouns", "I, you, he, she, it, we, they. Use 'he' for a man, 'she' for a woman.", "He is my friend. She is my teacher."),
+        ("Plurals", "Add -s or -es. book-books, watch-watches, baby-babies.", "I have two books and three watches."),
+        ("Prepositions in / on / at", "in a city, on a table, at 9 o'clock.", "I live in Lahore. The book is on the table. Class starts at 9 o'clock."),
+    ],
+    "Intermediate": [
+        ("Present Perfect", "Use have/has + past participle for experience. I have visited Lahore.", "I have learned English for 2 years. She has finished her work."),
+        ("Past Continuous", "Use was/were + -ing for an action in progress in the past.", "I was studying at 9 o'clock. They were playing football."),
+        ("Comparatives", "Add -er / more. big-bigger, beautiful-more beautiful.", "This book is bigger than that book. She is more beautiful than her sister."),
+        ("Modal Verbs", "can, could, should, must. Use for ability, advice, duty.", "You should practise daily. You must respect your teacher."),
+        ("Conditionals Type 1", "If + present, will + verb. For real future.", "If you study, you will pass. If it rains, we will stay at home."),
+        ("Passive Voice", "Use be + past participle when the action matters, not who did it.", "English is spoken here. The book was written in 2020."),
+    ],
+    "Advanced": [
+        ("Conditionals Type 2 & 3", "Type 2: If + past, would + verb (unreal present). Type 3: If + had + past participle, would have + past participle (unreal past).", "If I had money, I would travel. If I had studied, I would have passed."),
+        ("Reported Speech", "Change tense back. He said, 'I am happy' -> He said he was happy.", "She said she was learning English. He told me he had finished."),
+        ("Relative Clauses", "Use who, which, that, whose to join sentences.", "This is the teacher who taught me. This is the book that I read."),
+        ("Perfect Tenses", "Present perfect continuous: have been + -ing. Past perfect: had + past participle.", "I have been learning for 2 years. She had finished before I arrived."),
+        ("Advanced Linking Words", "Furthermore, Nevertheless, Consequently, In contrast, On the other hand.", "Furthermore, practice improves speaking. Nevertheless, many students give up."),
+        ("Inversion & Emphasis", "Use Never, Rarely, Not only at the start for emphasis.", "Never have I seen such a beautiful place. Not only did he pass, he topped."),
+    ],
+}
+
+IELTS_LEVELS = {
+    "Beginner": [
+        ("Basic IELTS Vocabulary", "Learn 10 new words daily. Start with common words: important, beautiful, difficult.", "Important means zaroori. Example: English is important."),
+        ("Simple Sentences", "Write short, correct sentences. Subject + verb + object.", "I like English. She reads a book every day."),
+        ("Listening Basics", "Listen to slow English daily. Write 3 words you hear.", "Listen, pause, repeat. Write the new words in your notebook."),
+        ("Speaking Part 1", "Answer in 2-3 sentences. Give a reason.", "Q: Do you like reading? A: Yes, I like reading because it improves my English."),
+    ],
+    "Intermediate": [
+        ("Band 6-7 Vocabulary", "Use significant, furthermore, consequently, acquire.", "Furthermore, reading improves vocabulary."),
+        ("Writing Task 1", "Describe a graph in 150 words. Introduction, overview, main points.", "The graph shows an increase from 2020 to 2025."),
+        ("Writing Task 2 - Essay", "Plan 5 minutes. Introduction, 2 body paragraphs, conclusion. 250 words.", "In my opinion, learning English is important because..."),
+        ("Reading Strategies", "Skim first, then scan. 20 minutes per passage.", "Read the questions first, then find the answers in the passage."),
+    ],
+    "Advanced": [
+        ("Band 7-8 Vocabulary", "Use controversial, phenomenon, fluctuate, nevertheless.", "Nevertheless, many students fail because they do not practise."),
+        ("Writing Task 2 - Advanced", "Use complex sentences, linking words, and a clear opinion.", "While some people believe..., others argue that... In conclusion..."),
+        ("Speaking Part 2 & 3", "Speak 1-2 minutes on a topic. Give examples, use past, present, future.", "I would like to talk about a teacher who changed my life..."),
+        ("Listening Advanced", "Listen for synonyms, not the same words. Check spelling.", "The speaker says 'a significant rise' - the answer is 'increase'."),
+    ],
+}
+
 IELTS_WORDS = [
     ("Significant", "important, large", "There was a significant improvement in his score."),
     ("Furthermore", "in addition, moreover", "Furthermore, practice improves your speaking."),
@@ -274,8 +332,9 @@ HELP_TEXT = (
     "/ask <question> - Ask anything about English\n"
     "/word - See the full word list, tap a word for its meaning\n"
     "/words - Full vocabulary list\n"
+    "/grammar - Grammar Beginner to Advanced, tap a level and topic\n"
     "/quiz - See the full quiz list, tap one to start\n"
-    "/ielts - IELTS vocabulary, quiz and tips (Listening, Reading, Writing, Speaking)\n"
+    "/ielts - IELTS Beginner to Advanced, vocabulary, quiz and tips\n"
     "/lesson - Today's lesson + all The English Pk links\n"
     "/rules - Group rules\n\n"
     "You can also just type a question in the group, mention @theenglishpk_bot, "
@@ -302,9 +361,20 @@ async def ask_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         log.warning("ask failed: %s", e)
         await update.message.reply_text("Sorry, I could not answer right now. Please try again in a minute.")
 
+async def grammar_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+    kb = [[InlineKeyboardButton(f"✏️ {level} Grammar", callback_data=f"grammar:{level}")]
+          for level in ("Beginner", "Intermediate", "Advanced")]
+    await update.message.reply_text(
+        "✏️ *Grammar - Beginner to Advanced*\n\nTap your level:",
+        reply_markup=InlineKeyboardMarkup(kb), parse_mode=ParseMode.MARKDOWN)
+
 async def ielts_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     from telegram import InlineKeyboardButton, InlineKeyboardMarkup
     kb = [
+        [InlineKeyboardButton("🎯 Beginner IELTS", callback_data="ielts_level:Beginner")],
+        [InlineKeyboardButton("🎯 Intermediate IELTS", callback_data="ielts_level:Intermediate")],
+        [InlineKeyboardButton("🎯 Advanced IELTS", callback_data="ielts_level:Advanced")],
         [InlineKeyboardButton("📖 IELTS Vocabulary", callback_data="ielts:vocab")],
         [InlineKeyboardButton("❓ IELTS Quiz", callback_data="ielts:quiz")],
         [InlineKeyboardButton("🎧 Listening Tip", callback_data="ielts:Listening")],
@@ -313,7 +383,7 @@ async def ielts_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         [InlineKeyboardButton("🗣️ Speaking Tip", callback_data="ielts:Speaking")],
     ]
     await update.message.reply_text(
-        "🎯 *IELTS - The English Pk*\n\nTap one below to learn IELTS:",
+        "🎯 *IELTS - Beginner to Advanced*\n\nTap your level, or a topic below:",
         reply_markup=InlineKeyboardMarkup(kb), parse_mode=ParseMode.MARKDOWN)
 
 async def rules_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -376,6 +446,40 @@ async def quiz_answer(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
     data = query.data
+    if data.startswith("grammar:"):
+        level = data.split(":", 1)[1]
+        from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+        topics = GRAMMAR_LEVELS.get(level, [])
+        kb = [[InlineKeyboardButton(t, callback_data=f"grammar_topic:{level}:{i}")]
+              for i, (t, _, _) in enumerate(topics)]
+        await query.edit_message_text(
+            f"✏️ *{level} Grammar - tap a topic:*",
+            reply_markup=InlineKeyboardMarkup(kb), parse_mode=ParseMode.MARKDOWN)
+        return
+    if data.startswith("grammar_topic:"):
+        _, level, idx = data.split(":")
+        t, exp, ex = GRAMMAR_LEVELS[level][int(idx)]
+        await query.edit_message_text(
+            f"✏️ *{level} Grammar: {t}*\n\n{exp}\nExample: _{ex}_\n\nTap /grammar for more topics.",
+            parse_mode=ParseMode.MARKDOWN)
+        return
+    if data.startswith("ielts_level:"):
+        level = data.split(":", 1)[1]
+        from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+        topics = IELTS_LEVELS.get(level, [])
+        kb = [[InlineKeyboardButton(t, callback_data=f"ielts_topic:{level}:{i}")]
+              for i, (t, _, _) in enumerate(topics)]
+        await query.edit_message_text(
+            f"🎯 *{level} IELTS - tap a topic:*",
+            reply_markup=InlineKeyboardMarkup(kb), parse_mode=ParseMode.MARKDOWN)
+        return
+    if data.startswith("ielts_topic:"):
+        _, level, idx = data.split(":")
+        t, exp, ex = IELTS_LEVELS[level][int(idx)]
+        await query.edit_message_text(
+            f"🎯 *{level} IELTS: {t}*\n\n{exp}\nExample: _{ex}_\n\nTap /ielts for more topics.",
+            parse_mode=ParseMode.MARKDOWN)
+        return
     if data.startswith("ielts:"):
         part = data.split(":", 1)[1]
         if part == "vocab":
@@ -514,9 +618,14 @@ async def moderate(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not q:
         await msg.reply_text(
             "Welcome back to The English Pk!\n\n"
-            f"Hello {name}! What help can I do for you related to English?\n"
-            "You can ask me vocabulary, grammar, a quiz, or the meaning of a word.\n"
-            "Just ask me, or try /word, /quiz, /lesson.")
+            f"Hello {name}! What help can I do for you related to English?\n\n"
+            "I can help you with:\n"
+            "📖 Vocabulary - /word (Beginner to Advanced)\n"
+            "✏️ Grammar - /grammar (Beginner, Intermediate, Advanced)\n"
+            "🎯 IELTS - /ielts (Beginner, Intermediate, Advanced)\n"
+            "❓ Quiz - /quiz\n"
+            "📚 Lesson - /lesson\n\n"
+            "Just ask me, or tap a command above.")
         return
     if not GEMINI_API_KEY:
         await msg.reply_text("AI is not set up yet. Admin, please add GEMINI_API_KEY in Railway Variables.")
@@ -674,6 +783,7 @@ def main():
     app.add_handler(CommandHandler("word", word_cmd))
     app.add_handler(CommandHandler("words", words_cmd))
     app.add_handler(CommandHandler("quiz", quiz_cmd))
+    app.add_handler(CommandHandler("grammar", grammar_cmd))
     app.add_handler(CommandHandler("ielts", ielts_cmd))
     app.add_handler(CommandHandler("lesson", lesson_cmd))
     app.add_handler(CommandHandler("warn", warn_cmd))
@@ -681,7 +791,7 @@ def main():
     app.add_handler(CommandHandler("unmute", unmute_cmd))
     app.add_handler(CommandHandler("ban", ban_cmd))
     app.add_handler(CommandHandler("unban", unban_cmd))
-    app.add_handler(CallbackQueryHandler(quiz_answer, pattern=r"^(quiz|word|ielts|ieltsq)"))
+    app.add_handler(CallbackQueryHandler(quiz_answer, pattern=r"^(quiz|word|ielts|ieltsq|grammar|ielts_level|ielts_topic|grammar_topic)"))
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, welcome))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.GROUPS, moderate))
     if GROUP_CHAT_ID and app.job_queue:
