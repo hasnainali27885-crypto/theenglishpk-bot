@@ -70,15 +70,50 @@ DAILY_WORDS = [
     ("Generous", "willing to give and share", "He is generous with his time."),
     ("Humble", "not proud or arrogant", "Stay humble and keep learning."),
     ("Meticulous", "very careful and precise", "She is meticulous in her work."),
+    ("Brave", "not afraid, courageous", "She is brave and speaks English every day."),
+    ("Patient", "able to wait calmly", "Be patient and keep practising."),
+    ("Honest", "truthful, not lying", "Always be honest with your teacher."),
+    ("Curious", "wanting to learn new things", "Curious students learn fast."),
+    ("Confident", "believing in yourself", "Speak with confidence."),
+    ("Creative", "using imagination to make new ideas", "She has a creative mind."),
+    ("Grateful", "thankful for something", "I am grateful for my teacher."),
 ]
 
 QUIZ = [
-    {"q": "Choose the correct sentence:", "opts": ["She go to school.", "She goes to school.", "She going to school."], "a": 1},
-    {"q": "What is the meaning of 'Generous'?", "opts": ["Selfish", "Willing to give", "Angry"], "a": 1},
-    {"q": "Fill in: I ___ learning English.", "opts": ["am", "is", "are"], "a": 0},
-    {"q": "Past tense of 'go'?", "opts": ["Goed", "Went", "Gone to"], "a": 1},
-    {"q": "Which word is a verb?", "opts": ["Happy", "Quickly", "Run"], "a": 2},
+    {"q": "Choose the correct sentence:", "opts": ["She go to school.", "She goes to school.", "She going to school."], "a": 1,
+     "explain": "She is third person singular (he / she / it), so the verb takes -s / -es. Correct: She goes to school."},
+    {"q": "What is the meaning of 'Generous'?", "opts": ["Selfish", "Willing to give", "Angry"], "a": 1,
+     "explain": "Generous means willing to give and share. Selfish is the opposite."},
+    {"q": "Fill in: I ___ learning English.", "opts": ["am", "is", "are"], "a": 0,
+     "explain": "With 'I' we always use 'am'. Correct: I am learning English."},
+    {"q": "Past tense of 'go'?", "opts": ["Goed", "Went", "Gone to"], "a": 1,
+     "explain": "'Go' is irregular. Its past tense is 'went', not 'goed'."},
+    {"q": "Which word is a verb?", "opts": ["Happy", "Quickly", "Run"], "a": 2,
+     "explain": "'Run' is an action, so it is a verb. 'Happy' is an adjective, 'Quickly' is an adverb."},
+    {"q": "Choose the correct sentence:", "opts": ["They is happy.", "They are happy.", "They am happy."], "a": 1,
+     "explain": "With 'they' we use 'are'. Correct: They are happy."},
+    {"q": "What is the opposite of 'Brave'?", "opts": ["Fearless", "Coward", "Strong"], "a": 1,
+     "explain": "Brave means not afraid. Its opposite is coward - a person who is afraid."},
+    {"q": "Fill in: She ___ a book every day.", "opts": ["read", "reads", "reading"], "a": 1,
+     "explain": "She is third person singular, so the verb takes -s. Correct: She reads a book every day."},
 ]
+
+# Social links - ONLY put real links here. Unknown ones stay empty and are hidden.
+# YouTube is known: https://www.youtube.com/@theenglishpk
+# Facebook / Instagram / TikTok / LinkedIn / Pinterest: ask Muhammad for the real links,
+# do NOT guess them - an empty value means that link is not shown.
+SOCIAL_LINKS = {
+    "Website": "https://theenglishpk.com/",
+    "YouTube": "https://www.youtube.com/@theenglishpk",
+    "Facebook": "",
+    "Instagram": "",
+    "TikTok": "",
+    "LinkedIn": "",
+    "Pinterest": "",
+}
+
+last_word = {}  # chat_id -> last word index shown (avoid immediate repeat)
+last_quiz = {}  # chat_id -> last quiz index shown
 
 BAD_WORDS = ["spam", "earn money", "click here", "free money", "crypto double"]
 ALLOWED_DOMAINS = ["theenglishpk.com", "youtube.com", "youtu.be"]
@@ -184,18 +219,21 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Ask me anything about English: just type your question, mention me, "
         "or use /ask. Try /help, /word, /quiz, /lesson, /rules", parse_mode=ParseMode.MARKDOWN)
 
+HELP_TEXT = (
+    "🤖 *Bot Commands*\n\n"
+    "/ask <question> - Ask anything about English\n"
+    "/word - See the full word list, tap a word for its meaning\n"
+    "/words - Full vocabulary list\n"
+    "/quiz - See the full quiz list, tap one to start\n"
+    "/lesson - Today's lesson + all The English Pk links\n"
+    "/rules - Group rules\n\n"
+    "You can also just type a question in the group, mention @theenglishpk_bot, "
+    "or reply to my message - I will answer.\n\n"
+    "*Admins:* /warn, /mute, /unmute, /ban, /unban (reply to a message)"
+)
+
 async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text(
-        "🤖 *Bot Commands*\n\n"
-        "/ask <question> - Ask anything about English\n"
-        "/word - Today's English word\n"
-        "/quiz - Quick English quiz\n"
-        "/lesson - Today's lesson link\n"
-        "/rules - Group rules\n\n"
-        "You can also just type a question in the group, mention @theenglishpk_bot, "
-        "or reply to my message - I will answer.\n\n"
-        "*Admins:* /warn, /mute, /unmute, /ban, /unban (reply to a message)",
-        parse_mode=ParseMode.MARKDOWN)
+    await update.message.reply_text(HELP_TEXT, parse_mode=ParseMode.MARKDOWN)
 
 async def ask_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = " ".join(context.args).strip() if context.args else ""
@@ -217,32 +255,94 @@ async def rules_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(RULES, parse_mode=ParseMode.MARKDOWN)
 
 async def word_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    day = datetime.now(PKT).weekday()
-    w, meaning, ex = DAILY_WORDS[day % len(DAILY_WORDS)]
+    # Full list, tap a word to see its meaning - never the same single word only
+    from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+    kb = []
+    row = []
+    for i, (w, _, _) in enumerate(DAILY_WORDS):
+        row.append(InlineKeyboardButton(w, callback_data=f"word:{i}"))
+        if len(row) == 2:
+            kb.append(row); row = []
+    if row:
+        kb.append(row)
     await update.message.reply_text(
-        f"📖 *Word of the Day: {w}*\n\nMeaning: {meaning}\nExample: _{ex}_",
-        parse_mode=ParseMode.MARKDOWN)
+        "📖 *Vocabulary List - tap a word:*\n\nTap any word below to see its meaning and example.",
+        reply_markup=InlineKeyboardMarkup(kb), parse_mode=ParseMode.MARKDOWN)
+
+async def words_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await word_cmd(update, context)
+
+def _pick_new(last_dict, chat_id, n):
+    choices = [i for i in range(n) if last_dict.get(chat_id) != i]
+    pick = random.choice(choices)
+    last_dict[chat_id] = pick
+    return pick
 
 async def lesson_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text(
-        "📚 Today's lesson:\nhttps://theenglishpk.com/\n\nLearn step by step, every day.",
-        parse_mode=ParseMode.MARKDOWN)
+    lines = ["📚 *Today's lesson - The English Pk*\n", "Learn step by step, every day.\n",
+             "📚 Live Classes on Google Meet (Paid):\n"
+             "Beginner / Basic: Rs. 3,000\nIntermediate: Rs. 4,000\nAdvanced: Rs. 5,000\n"
+             "Contact the admin to join.\n"]
+    for name, url in SOCIAL_LINKS.items():
+        if url:
+            lines.append(f"{name}: {url}")
+    lines.append("\nAsk me anything about English, or try /word, /quiz, /help.")
+    await update.message.reply_text("\n".join(lines), parse_mode=ParseMode.MARKDOWN)
 
 async def quiz_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    q = random.choice(QUIZ)
+    # Full quiz list, tap one to start - each tap starts a different quiz
     from telegram import InlineKeyboardButton, InlineKeyboardMarkup
-    kb = [[InlineKeyboardButton(o, callback_data=f"quiz:{i}:{q['a']}")] for i, o in enumerate(q["opts"])]
-    await update.message.reply_text(f"❓ *Quiz*\n\n{q['q']}",
+    kb = [[InlineKeyboardButton(f"Quiz {i+1}: {q['q'][:40]}", callback_data=f"quiz_start:{i}")]
+          for i, q in enumerate(QUIZ)]
+    kb.append([InlineKeyboardButton("🎲 Random Quiz", callback_data="quiz_start:random")])
+    await update.message.reply_text(
+        "❓ *Quiz List - tap one to start:*",
+        reply_markup=InlineKeyboardMarkup(kb), parse_mode=ParseMode.MARKDOWN)
+
+async def _send_quiz(message, chat_id, qi):
+    from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+    q = QUIZ[qi]
+    last_quiz[chat_id] = qi
+    kb = [[InlineKeyboardButton(o, callback_data=f"quiz:{i}:{q['a']}:{qi}")] for i, o in enumerate(q["opts"])]
+    await message.reply_text(f"❓ *Quiz {qi+1}*\n\n{q['q']}",
         reply_markup=InlineKeyboardMarkup(kb), parse_mode=ParseMode.MARKDOWN)
 
 async def quiz_answer(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
-    _, picked, correct = query.data.split(":")
+    data = query.data
+    if data.startswith("word:"):
+        i = int(data.split(":")[1])
+        w, meaning, ex = DAILY_WORDS[i]
+        last_word[query.message.chat_id] = i
+        await query.edit_message_text(
+            f"📖 *{w}*\n\nMeaning: {meaning}\nExample: _{ex}_\n\nTap /word to see the full list again.",
+            parse_mode=ParseMode.MARKDOWN)
+        return
+    if data.startswith("quiz_start:"):
+        part = data.split(":")[1]
+        if part == "random":
+            qi = _pick_new(last_quiz, query.message.chat_id, len(QUIZ))
+        else:
+            qi = int(part)
+        # send as a new message (cannot edit list into a quiz cleanly)
+        await _send_quiz(query.message, query.message.chat_id, qi)
+        return
+    # quiz:<picked>:<correct>:<qi>
+    _, picked, correct, qi = data.split(":")
+    qi = int(qi); correct = int(correct); picked = int(picked)
+    q = QUIZ[qi]
+    correct_text = q["opts"][correct]
+    explain = q.get("explain", "")
     if picked == correct:
-        await query.edit_message_text("✅ Correct! Well done! 🎉")
+        await query.edit_message_text(
+            f"✅ Correct! Well done! 🎉\n\nCorrect answer: {correct_text}\n{explain}\n\nTap /quiz for the next one.")
     else:
-        await query.edit_message_text("❌ Wrong answer. Try again with /quiz")
+        your_text = q["opts"][picked]
+        await query.edit_message_text(
+            f"❌ Wrong answer.\n\nYour answer: {your_text}\n"
+            f"Correct answer: {correct_text}\n\n"
+            f"Learn it: {explain}\n\nTry again with /quiz.")
 
 async def welcome(update: Update, context: ContextTypes.DEFAULT_TYPE):
     for member in update.message.new_chat_members:
@@ -250,7 +350,13 @@ async def welcome(update: Update, context: ContextTypes.DEFAULT_TYPE):
             continue
         name = member.first_name or "friend"
         await update.message.reply_text(
-            f"👋 Welcome, {name}!\nWelcome to *The English Pk* group. Learn English every day.\n\n{RULES}",
+            f"👋 Welcome, {name}!\nWelcome to *The English Pk* group. Learn English every day.\n\n"
+            "📚 *Live Classes on Google Meet (Paid):*\n"
+            "Beginner / Basic: Rs. 3,000\n"
+            "Intermediate: Rs. 4,000\n"
+            "Advanced: Rs. 5,000\n"
+            "Contact the admin to join the live class.\n\n"
+            f"{RULES}",
             parse_mode=ParseMode.MARKDOWN)
 
 # --- moderation + AI reply (groups only) ---
@@ -293,6 +399,11 @@ async def moderate(update: Update, context: ContextTypes.DEFAULT_TYPE):
             except Exception: pass
             await add_warn(update, context, user.id, name, "spam / bad words")
             return
+
+    # Plain "help" (without /) also shows the help list - /help was not replying for some users
+    if low.strip() in ("help", "help me", "help please", "madad"):
+        await msg.reply_text(HELP_TEXT, parse_mode=ParseMode.MARKDOWN)
+        return
 
     # AI reply: EVERY message gets a reply (Muhammad's choice, 2026-12-02)
     # - If it is a question / English topic -> AI answers it
@@ -380,8 +491,8 @@ async def unban_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def daily_word_job(context: ContextTypes.DEFAULT_TYPE):
     if not GROUP_CHAT_ID:
         return
-    day = datetime.now(PKT).weekday()
-    w, meaning, ex = DAILY_WORDS[day % len(DAILY_WORDS)]
+    i = _pick_new(last_word, int(GROUP_CHAT_ID), len(DAILY_WORDS))
+    w, meaning, ex = DAILY_WORDS[i]
     try:
         await context.bot.send_message(int(GROUP_CHAT_ID),
             f"📖 *Word of the Day: {w}*\n\nMeaning: {meaning}\nExample: _{ex}_\n\nPractice it in a sentence below 👇",
@@ -398,6 +509,7 @@ def main():
     app.add_handler(CommandHandler("rules", rules_cmd))
     app.add_handler(CommandHandler("ask", ask_cmd))
     app.add_handler(CommandHandler("word", word_cmd))
+    app.add_handler(CommandHandler("words", words_cmd))
     app.add_handler(CommandHandler("quiz", quiz_cmd))
     app.add_handler(CommandHandler("lesson", lesson_cmd))
     app.add_handler(CommandHandler("warn", warn_cmd))
@@ -405,7 +517,7 @@ def main():
     app.add_handler(CommandHandler("unmute", unmute_cmd))
     app.add_handler(CommandHandler("ban", ban_cmd))
     app.add_handler(CommandHandler("unban", unban_cmd))
-    app.add_handler(CallbackQueryHandler(quiz_answer, pattern=r"^quiz:"))
+    app.add_handler(CallbackQueryHandler(quiz_answer, pattern=r"^(quiz|word):"))
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, welcome))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.GROUPS, moderate))
     if GROUP_CHAT_ID and app.job_queue:
