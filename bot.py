@@ -5,6 +5,9 @@ Free, single-file bot. Runs with python-telegram-bot v21+.
 Features:
 - Welcome new members + group rules
 - /rules /help /word /quiz /lesson
+- /ask <question> - AI English teacher (Gemini, free)
+- Auto AI reply in group when: bot is mentioned, you reply to bot,
+  your message ends with ?, or it asks meaning / grammar / vocabulary
 - Anti-link / anti-spam for non-admins (delete + warn)
 - Warn system: 3 warns = mute 1 hour
 - Flood control: 6+ messages in 10 sec = warn + mute 10 min
@@ -15,11 +18,12 @@ Setup:
 1. Telegram -> @BotFather -> /newbot -> name + username ending in bot -> copy token
 2. Add bot to your group, make it Admin (needs: Delete Messages, Ban Users, Pin Messages)
 3. Set env: TELEGRAM_BOT_TOKEN=...  GROUP_CHAT_ID=-100xxxxxxxxxx  (optional, for daily word)
+   For AI replies also set: GEMINI_API_KEY=... (free from Google AI Studio)
 4. pip install -r requirements.txt
 5. python bot.py
-Free hosting: Render.com -> New Web Service / Background Worker, env var TELEGRAM_BOT_TOKEN
+Free hosting: Railway (polling) or Render Web Service (webhook, WEBHOOK_URL)
 """
-import os, json, re, random, logging
+import os, json, re, random, logging, asyncio, urllib.request, urllib.error
 from datetime import datetime, timedelta, time as dtime
 from zoneinfo import ZoneInfo
 from collections import defaultdict, deque
@@ -41,6 +45,8 @@ GROUP_CHAT_ID = os.environ.get("GROUP_CHAT_ID", "")  # e.g. -1001234567890
 # If WEBHOOK_URL is empty, the bot uses polling (best on your own computer / paid worker).
 WEBHOOK_URL = os.environ.get("WEBHOOK_URL", "").rstrip("/")
 PORT = int(os.environ.get("PORT", "10000"))
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
 PKT = ZoneInfo("Asia/Karachi")
 WARN_FILE = os.path.join(os.path.dirname(__file__), "warnings.json")
 
@@ -92,6 +98,53 @@ def save_warns(w):
 
 warns = load_warns()
 flood = defaultdict(lambda: deque(maxlen=10))
+last_ai = {}  # user_id -> datetime of last AI reply (10 sec limit)
+
+AI_SYSTEM = (
+    "You are a friendly English teacher for The English Pk group in Pakistan. "
+    "Students are beginners. Answer in simple, easy, British English only. "
+    "Keep the answer short, 2-4 lines. "
+    "If it is a vocabulary word, give its simple meaning and one example sentence. "
+    "If it is grammar, explain simply and give one example. "
+    "If it is not about learning English, reply: I can only help with English learning here. "
+    "Try /word, /quiz or /lesson."
+)
+
+def _ask_gemini_sync(question: str) -> str:
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}"
+    payload = json.dumps({
+        "contents": [{"parts": [{"text": AI_SYSTEM + "\n\nStudent question: " + question}]}],
+        "generationConfig": {"temperature": 0.4, "maxOutputTokens": 300},
+    }).encode()
+    req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        data = json.loads(resp.read().decode())
+    return data["candidates"][0]["content"]["parts"][0]["text"].strip()
+
+async def ask_ai(question: str) -> str:
+    return await asyncio.to_thread(_ask_gemini_sync, question)
+
+def ai_trigger(text: str, msg) -> str | None:
+    """Return the question to answer, or None if bot should stay silent."""
+    t = (text or "").strip()
+    if not t or len(t) > 300:
+        return None
+    low = t.lower()
+    if low.startswith("/ask"):
+        q = t[4:].strip()
+        return q if q else None
+    if "theenglishpk_bot" in low or "@theenglishpk_bot" in low:
+        q = re.sub(r"@theenglishpk_bot", "", t, flags=re.I).strip(" ?")
+        return q if q else "Hello, how can I help you learn English?"
+    if msg.reply_to_message and msg.reply_to_message.from_user and msg.reply_to_message.from_user.is_bot:
+        return t
+    if t.endswith("?"):
+        return t
+    for kw in ("meaning of", "what is", "what does", "how to say", "translate",
+               "grammar", "vocabulary", "difference between", "correct sentence", "plural of"):
+        if kw in low:
+            return t
+    return None
 
 async def is_admin(update: Update, user_id: int) -> bool:
     try:
@@ -124,18 +177,39 @@ async def add_warn(update: Update, context: ContextTypes.DEFAULT_TYPE, user_id: 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "👋 Hello! I am the manager bot for *The English Pk* group.\n"
-        "I welcome new members, share a daily word and quiz, and keep the group clean.\n\n"
-        "Try /help, /word, /quiz, /lesson, /rules", parse_mode=ParseMode.MARKDOWN)
+        "I welcome new members, share a daily word and quiz, keep the group clean, "
+        "and answer your English questions.\n\n"
+        "Ask me anything about English: just type your question, mention me, "
+        "or use /ask. Try /help, /word, /quiz, /lesson, /rules", parse_mode=ParseMode.MARKDOWN)
 
 async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "🤖 *Bot Commands*\n\n"
+        "/ask <question> - Ask anything about English\n"
         "/word - Today's English word\n"
         "/quiz - Quick English quiz\n"
         "/lesson - Today's lesson link\n"
         "/rules - Group rules\n\n"
+        "You can also just type a question in the group, mention @theenglishpk_bot, "
+        "or reply to my message - I will answer.\n\n"
         "*Admins:* /warn, /mute, /unmute, /ban, /unban (reply to a message)",
         parse_mode=ParseMode.MARKDOWN)
+
+async def ask_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    q = " ".join(context.args).strip() if context.args else ""
+    if not q:
+        await update.message.reply_text("Please ask like this: /ask What is the meaning of sincere?")
+        return
+    if not GEMINI_API_KEY:
+        await update.message.reply_text("AI is not set up yet. Admin, please add GEMINI_API_KEY in Railway Variables.")
+        return
+    await update.message.chat.send_action("typing")
+    try:
+        ans = await ask_ai(q)
+        await update.message.reply_text(ans)
+    except Exception as e:
+        log.warning("ask failed: %s", e)
+        await update.message.reply_text("Sorry, I could not answer right now. Please try again in a minute.")
 
 async def rules_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(RULES, parse_mode=ParseMode.MARKDOWN)
@@ -177,7 +251,7 @@ async def welcome(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"👋 Welcome, {name}!\nWelcome to *The English Pk* group. Learn English every day.\n\n{RULES}",
             parse_mode=ParseMode.MARKDOWN)
 
-# --- moderation (groups only) ---
+# --- moderation + AI reply (groups only) ---
 async def moderate(update: Update, context: ContextTypes.DEFAULT_TYPE):
     msg = update.message
     if not msg or not msg.text or msg.from_user is None:
@@ -185,38 +259,57 @@ async def moderate(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_chat.type not in ("group", "supergroup"):
         return
     user = msg.from_user
-    if await is_admin(update, user.id):
-        return
     text = msg.text or ""
     low = text.lower()
     name = user.first_name or "member"
+    admin = await is_admin(update, user.id)
 
-    # flood: 6 messages in 10 seconds
-    now = datetime.now(PKT)
-    dq = flood[user.id]
-    dq.append(now)
-    recent = [t for t in dq if (now - t).total_seconds() < 10]
-    if len(recent) >= 6:
-        try: await msg.delete()
-        except Exception: pass
-        await add_warn(update, context, user.id, name, "sending too many messages too fast")
-        flood[user.id].clear()
-        return
-
-    # links from non-admins
-    if re.search(r"https?://|www\.|t\.me/", low):
-        if not any(d in low for d in ALLOWED_DOMAINS):
+    if not admin:
+        # flood: 6 messages in 10 seconds
+        now = datetime.now(PKT)
+        dq = flood[user.id]
+        dq.append(now)
+        recent = [t for t in dq if (now - t).total_seconds() < 10]
+        if len(recent) >= 6:
             try: await msg.delete()
             except Exception: pass
-            await add_warn(update, context, user.id, name, "sending links is not allowed")
+            await add_warn(update, context, user.id, name, "sending too many messages too fast")
+            flood[user.id].clear()
             return
 
-    # bad words / spam phrases
-    if any(b in low for b in BAD_WORDS):
-        try: await msg.delete()
-        except Exception: pass
-        await add_warn(update, context, user.id, name, "spam / bad words")
+        # links from non-admins
+        if re.search(r"https?://|www\.|t\.me/", low):
+            if not any(d in low for d in ALLOWED_DOMAINS):
+                try: await msg.delete()
+                except Exception: pass
+                await add_warn(update, context, user.id, name, "sending links is not allowed")
+                return
+
+        # bad words / spam phrases
+        if any(b in low for b in BAD_WORDS):
+            try: await msg.delete()
+            except Exception: pass
+            await add_warn(update, context, user.id, name, "spam / bad words")
+            return
+
+    # AI reply: question, mention, or reply to bot
+    q = ai_trigger(text, msg)
+    if not q:
         return
+    now = datetime.now(PKT)
+    if user.id in last_ai and (now - last_ai[user.id]).total_seconds() < 10:
+        return
+    last_ai[user.id] = now
+    if not GEMINI_API_KEY:
+        await msg.reply_text("AI is not set up yet. Admin, please add GEMINI_API_KEY in Railway Variables.")
+        return
+    try:
+        await msg.chat.send_action("typing")
+        ans = await ask_ai(q)
+        await msg.reply_text(ans)
+    except Exception as e:
+        log.warning("AI reply failed: %s", e)
+        await msg.reply_text("Sorry, I could not answer right now. Please try again in a minute.")
 
 # --- admin commands (reply to a message) ---
 async def _target(update: Update):
@@ -294,6 +387,7 @@ def main():
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("help", help_cmd))
     app.add_handler(CommandHandler("rules", rules_cmd))
+    app.add_handler(CommandHandler("ask", ask_cmd))
     app.add_handler(CommandHandler("word", word_cmd))
     app.add_handler(CommandHandler("quiz", quiz_cmd))
     app.add_handler(CommandHandler("lesson", lesson_cmd))
