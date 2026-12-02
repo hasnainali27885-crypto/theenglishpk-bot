@@ -176,6 +176,43 @@ IELTS_LEVELS = {
     ],
 }
 
+GRAMMAR_BRANCHES = {
+    "Parts of Speech": [
+        ("Noun - Proper", "Khaas naam. Lahore, Hasnain, Pakistan.", "I am from Lahore. My name is Hasnain."),
+        ("Noun - Common", "Aam naam. boy, book, city.", "The boy reads a book."),
+        ("Noun - Collective", "Group ka naam. team, family, class.", "My family is big. Our team won."),
+        ("Noun - Abstract", "Jo dikhai na de. happiness, love, honesty.", "Honesty is the best policy."),
+        ("Verb - Main", "Asal kaam. eat, go, speak.", "I eat food. She speaks English."),
+        ("Verb - Helping", "Madad karne wala. am, is, are, have, will.", "I am learning. She has finished."),
+        ("Verb - Regular / Irregular", "Regular: play-played. Irregular: go-went.", "I played yesterday. I went to school."),
+        ("Pronoun - Personal", "I, you, he, she, we, they.", "He is my friend. She is my teacher."),
+        ("Pronoun - Possessive", "my, your, his, her, our, their.", "This is my book. That is his car."),
+        ("Adjective - Descriptive", "Khaasiyat. good, big, beautiful.", "She is a good teacher. It is a big house."),
+    ],
+    "Tenses": [
+        ("Present Simple", "Rozana ki aadat. I speak. She speaks.", "I use my laptop every day."),
+        ("Present Continuous", "Abhi ho raha hai. am/is/are + -ing.", "I am sitting on the sofa now."),
+        ("Present Perfect", "have/has + past participle. Experience.", "I have learned English for 2 years."),
+        ("Past Simple", "Guzra hua kaam. went, saw, ate.", "I slept yesterday. She watched a movie."),
+        ("Past Continuous", "was/were + -ing. Past mein jaari kaam.", "I was studying at 9 o'clock."),
+        ("Future Simple", "will + verb. Aane wala kaam.", "I will learn English. She will come tomorrow."),
+    ],
+    "Sentence Types": [
+        ("Affirmative", "Haan wala jumla.", "I am happy. She speaks English."),
+        ("Negative", "Nahi wala jumla. not lagta hai.", "I am not happy. She does not speak Urdu."),
+        ("Interrogative", "Sawal wala jumla.", "Are you happy? Do you speak English?"),
+        ("Imperative", "Hukam wala jumla.", "Sit down. Please open the book."),
+        ("Simple Sentence", "Aik hissa.", "I speak English."),
+        ("Compound Sentence", "Do hisse and/but se.", "I speak English and I learn daily."),
+    ],
+    "Voice & Narration": [
+        ("Active Voice", "Main kaam karta hun.", "I write a book."),
+        ("Passive Voice", "Kaam mujh par hota hai.", "A book is written by me."),
+        ("Direct Speech", "Uske apne alfaz.", "He said, 'I am happy.'"),
+        ("Indirect Speech", "Apne alfaz mein.", "He said that he was happy."),
+    ],
+}
+
 IELTS_WORDS = [
     ("Significant", "important, large", "There was a significant improvement in his score."),
     ("Furthermore", "in addition, moreover", "Furthermore, practice improves your speaking."),
@@ -365,8 +402,9 @@ async def grammar_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     from telegram import InlineKeyboardButton, InlineKeyboardMarkup
     kb = [[InlineKeyboardButton(f"✏️ {level} Grammar", callback_data=f"grammar:{level}")]
           for level in ("Beginner", "Intermediate", "Advanced")]
+    kb.append([InlineKeyboardButton("📚 Grammar Types & Branches", callback_data="grammar_branches:all")])
     await update.message.reply_text(
-        "✏️ *Grammar - Beginner to Advanced*\n\nTap your level:",
+        "✏️ *Grammar - Beginner to Advanced*\n\nTap your level, or tap Types & Branches for all sub-types with examples:",
         reply_markup=InlineKeyboardMarkup(kb), parse_mode=ParseMode.MARKDOWN)
 
 async def ielts_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -446,6 +484,31 @@ async def quiz_answer(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
     data = query.data
+    if data.startswith("grammar_branches:"):
+        from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+        kb = [[InlineKeyboardButton(k, callback_data=f"grammar_branch:{k}")]
+              for k in GRAMMAR_BRANCHES.keys()]
+        await query.edit_message_text(
+            "📚 *Grammar Types & Branches - tap one:*",
+            reply_markup=InlineKeyboardMarkup(kb), parse_mode=ParseMode.MARKDOWN)
+        return
+    if data.startswith("grammar_branch:"):
+        key = data.split(":", 1)[1]
+        from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+        items = GRAMMAR_BRANCHES.get(key, [])
+        kb = [[InlineKeyboardButton(t, callback_data=f"grammar_branch_topic:{key}:{i}")]
+              for i, (t, _, _) in enumerate(items)]
+        await query.edit_message_text(
+            f"📚 *{key} - tap a sub-type for example:*",
+            reply_markup=InlineKeyboardMarkup(kb), parse_mode=ParseMode.MARKDOWN)
+        return
+    if data.startswith("grammar_branch_topic:"):
+        _, key, idx = data.split(":")
+        t, exp, ex = GRAMMAR_BRANCHES[key][int(idx)]
+        await query.edit_message_text(
+            f"📚 *{t}*\n\n{exp}\nExample: _{ex}_\n\nTap /grammar for more.",
+            parse_mode=ParseMode.MARKDOWN)
+        return
     if data.startswith("grammar:"):
         level = data.split(":", 1)[1]
         from telegram import InlineKeyboardButton, InlineKeyboardMarkup
@@ -791,7 +854,7 @@ def main():
     app.add_handler(CommandHandler("unmute", unmute_cmd))
     app.add_handler(CommandHandler("ban", ban_cmd))
     app.add_handler(CommandHandler("unban", unban_cmd))
-    app.add_handler(CallbackQueryHandler(quiz_answer, pattern=r"^(quiz|word|ielts|ieltsq|grammar|ielts_level|ielts_topic|grammar_topic)"))
+    app.add_handler(CallbackQueryHandler(quiz_answer, pattern=r"^(quiz|word|ielts|ieltsq|grammar|ielts_level|ielts_topic|grammar_topic|grammar_branches|grammar_branch)"))
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, welcome))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.GROUPS, moderate))
     if GROUP_CHAT_ID and app.job_queue:
