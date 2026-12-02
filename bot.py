@@ -6,8 +6,10 @@ Features:
 - Welcome new members + group rules
 - /rules /help /word /quiz /lesson
 - /ask <question> - AI English teacher (Gemini, free)
-- Auto AI reply in group when: bot is mentioned, you reply to bot,
-  your message ends with ?, or it asks meaning / grammar / vocabulary
+- Auto reply to EVERY message in the group (Muhammad's choice):
+  question / English topic -> AI answers it in simple English;
+  any other message -> bot asks in English what help is needed
+  ("Hello! How can I help you learn English today?")
 - Anti-link / anti-spam for non-admins (delete + warn)
 - Warn system: 3 warns = mute 1 hour
 - Flood control: 6+ messages in 10 sec = warn + mute 10 min
@@ -292,14 +294,21 @@ async def moderate(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await add_warn(update, context, user.id, name, "spam / bad words")
             return
 
-    # AI reply: question, mention, or reply to bot
+    # AI reply: EVERY message gets a reply (Muhammad's choice, 2026-12-02)
+    # - If it is a question / English topic -> AI answers it
+    # - Otherwise -> bot asks in English what help is needed
     q = ai_trigger(text, msg)
-    if not q:
-        return
     now = datetime.now(PKT)
     if user.id in last_ai and (now - last_ai[user.id]).total_seconds() < 10:
         return
     last_ai[user.id] = now
+    if not q:
+        await msg.reply_text(
+            "Welcome back to The English Pk!\n\n"
+            f"Hello {name}! What help can I do for you related to English?\n"
+            "You can ask me vocabulary, grammar, a quiz, or the meaning of a word.\n"
+            "Just ask me, or try /word, /quiz, /lesson.")
+        return
     if not GEMINI_API_KEY:
         await msg.reply_text("AI is not set up yet. Admin, please add GEMINI_API_KEY in Railway Variables.")
         return
