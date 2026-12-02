@@ -114,6 +114,56 @@ SOCIAL_LINKS = {
 
 last_word = {}  # chat_id -> last word index shown (avoid immediate repeat)
 last_quiz = {}  # chat_id -> last quiz index shown
+last_grammar = {}
+last_idiom = {}
+last_ielts = {}
+
+IELTS_WORDS = [
+    ("Significant", "important, large", "There was a significant improvement in his score."),
+    ("Furthermore", "in addition, moreover", "Furthermore, practice improves your speaking."),
+    ("Nevertheless", "however, despite that", "It was difficult; nevertheless, she passed."),
+    ("Consequently", "as a result", "He practised daily; consequently, his band improved."),
+    ("Fluctuate", "to go up and down", "Prices fluctuate every year."),
+    ("Controversial", "causing disagreement", "This is a controversial topic in IELTS Writing."),
+    ("Phenomenon", "something that happens, a fact", "Climate change is a global phenomenon."),
+    ("Acquire", "to get, to learn", "You can acquire new vocabulary by reading."),
+]
+
+IELTS_TIPS = {
+    "Listening": "Listening: Listen for keywords, not every word. Read the questions BEFORE the audio starts. Write answers quickly, check spelling at the end.",
+    "Reading": "Reading: Skim first for the main idea, then scan for answers. Do not spend more than 20 minutes on one passage. True / False / Not Given - read carefully.",
+    "Writing": "Writing Task 2: Plan for 5 minutes. Introduction, 2 body paragraphs, conclusion. Use linking words: Firstly, Furthermore, Nevertheless, In conclusion. Minimum 250 words.",
+    "Speaking": "Speaking: Speak fluently, do not stop for a long time. Give reasons and examples. Part 2: speak for 1-2 minutes, use past, present and future.",
+}
+
+IELTS_QUIZ = [
+    {"q": "IELTS: Choose the correct sentence:", "opts": ["The graph show an increase.", "The graph shows an increase.", "The graph showing an increase."], "a": 1,
+     "explain": "The graph is singular, so use 'shows'. Correct: The graph shows an increase."},
+    {"q": "IELTS Writing: Which linking word means 'in addition'?", "opts": ["However", "Furthermore", "Nevertheless"], "a": 1,
+     "explain": "Furthermore means in addition. However and Nevertheless mean 'but'."},
+    {"q": "IELTS: What is the past tense of 'write'?", "opts": ["Writed", "Wrote", "Written"], "a": 1,
+     "explain": "Past tense of write is wrote. Written is the past participle."},
+]
+
+GRAMMAR_TIPS = [
+    ("Use 'a' / 'an' correctly", "Use 'a' before a consonant sound: a book. Use 'an' before a vowel sound: an apple."),
+    ("He / She / It + -s", "With he, she, it, add -s to the verb. He speaks. She reads. It works."),
+    ("Past tense: yesterday", "Use past tense with yesterday, last week, ago. I went to school yesterday."),
+    ("'Much' vs 'Many'", "Use 'much' for uncountable: much water. Use 'many' for countable: many books."),
+    ("Capital letter", "Start every sentence with a capital letter. Always write 'I' in capital."),
+    ("'There is' vs 'There are'", "There is a book. There are many books."),
+    ("Use 'am / is / are' correctly", "I am happy. He is happy. They are happy."),
+]
+
+IDIOMS = [
+    ("Break the ice", "To start a conversation. Example: He told a joke to break the ice."),
+    ("Learn by heart", "To memorise something. Example: Learn this poem by heart."),
+    ("Piece of cake", "Something very easy. Example: This quiz is a piece of cake."),
+    ("Once in a blue moon", "Very rarely. Example: I eat fast food once in a blue moon."),
+    ("Hit the books", "To start studying. Example: It is exam time, hit the books!"),
+    ("Under the weather", "Feeling sick. Example: I am under the weather today."),
+    ("The best of both worlds", "The advantages of two things. Example: This course gives you the best of both worlds."),
+]
 
 BAD_WORDS = ["spam", "earn money", "click here", "free money", "crypto double"]
 ALLOWED_DOMAINS = ["theenglishpk.com", "youtube.com", "youtu.be"]
@@ -225,6 +275,7 @@ HELP_TEXT = (
     "/word - See the full word list, tap a word for its meaning\n"
     "/words - Full vocabulary list\n"
     "/quiz - See the full quiz list, tap one to start\n"
+    "/ielts - IELTS vocabulary, quiz and tips (Listening, Reading, Writing, Speaking)\n"
     "/lesson - Today's lesson + all The English Pk links\n"
     "/rules - Group rules\n\n"
     "You can also just type a question in the group, mention @theenglishpk_bot, "
@@ -250,6 +301,20 @@ async def ask_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception as e:
         log.warning("ask failed: %s", e)
         await update.message.reply_text("Sorry, I could not answer right now. Please try again in a minute.")
+
+async def ielts_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+    kb = [
+        [InlineKeyboardButton("📖 IELTS Vocabulary", callback_data="ielts:vocab")],
+        [InlineKeyboardButton("❓ IELTS Quiz", callback_data="ielts:quiz")],
+        [InlineKeyboardButton("🎧 Listening Tip", callback_data="ielts:Listening")],
+        [InlineKeyboardButton("📖 Reading Tip", callback_data="ielts:Reading")],
+        [InlineKeyboardButton("✏️ Writing Tip", callback_data="ielts:Writing")],
+        [InlineKeyboardButton("🗣️ Speaking Tip", callback_data="ielts:Speaking")],
+    ]
+    await update.message.reply_text(
+        "🎯 *IELTS - The English Pk*\n\nTap one below to learn IELTS:",
+        reply_markup=InlineKeyboardMarkup(kb), parse_mode=ParseMode.MARKDOWN)
 
 async def rules_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(RULES, parse_mode=ParseMode.MARKDOWN)
@@ -311,6 +376,39 @@ async def quiz_answer(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
     data = query.data
+    if data.startswith("ielts:"):
+        part = data.split(":", 1)[1]
+        if part == "vocab":
+            lines = ["📖 *IELTS Vocabulary:*\n"]
+            for w, m, ex in IELTS_WORDS:
+                lines.append(f"• *{w}* - {m}\n  _{ex}_")
+            lines.append("\nAsk me the meaning of any word, or try /ask.")
+            await query.edit_message_text("\n".join(lines), parse_mode=ParseMode.MARKDOWN)
+            return
+        if part == "quiz":
+            from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+            q = IELTS_QUIZ[0]
+            kb = [[InlineKeyboardButton(o, callback_data=f"ieltsq:{i}:{q['a']}:0")] for i, o in enumerate(q["opts"])]
+            await query.edit_message_text(f"❓ *IELTS Quiz 1*\n\n{q['q']}",
+                reply_markup=InlineKeyboardMarkup(kb), parse_mode=ParseMode.MARKDOWN)
+            return
+        if part in IELTS_TIPS:
+            await query.edit_message_text(f"🎯 *IELTS {part}*\n\n{IELTS_TIPS[part]}",
+                parse_mode=ParseMode.MARKDOWN)
+            return
+        return
+    if data.startswith("ieltsq:"):
+        _, picked, correct, qi = data.split(":")
+        qi = int(qi); correct = int(correct); picked = int(picked)
+        q = IELTS_QUIZ[qi]
+        if picked == correct:
+            await query.edit_message_text(
+                f"✅ Correct! Well done! 🎉\n\nCorrect answer: {q['opts'][correct]}\n{q.get('explain','')}\n\nTap /ielts for more.")
+        else:
+            await query.edit_message_text(
+                f"❌ Wrong answer.\n\nYour answer: {q['opts'][picked]}\n"
+                f"Correct answer: {q['opts'][correct]}\n\nLearn it: {q.get('explain','')}\n\nTap /ielts to try again.")
+        return
     if data.startswith("word:"):
         i = int(data.split(":")[1])
         w, meaning, ex = DAILY_WORDS[i]
@@ -500,6 +598,71 @@ async def daily_word_job(context: ContextTypes.DEFAULT_TYPE):
     except Exception as e:
         log.warning("daily word failed: %s", e)
 
+async def daily_grammar_job(context: ContextTypes.DEFAULT_TYPE):
+    if not GROUP_CHAT_ID:
+        return
+    i = _pick_new(last_grammar, int(GROUP_CHAT_ID), len(GRAMMAR_TIPS))
+    title, tip = GRAMMAR_TIPS[i]
+    try:
+        await context.bot.send_message(int(GROUP_CHAT_ID),
+            f"✏️ *Grammar Tip: {title}*\n\n{tip}\n\nTry it in a sentence below 👇",
+            parse_mode=ParseMode.MARKDOWN)
+    except Exception as e:
+        log.warning("daily grammar failed: %s", e)
+
+async def daily_quiz_job(context: ContextTypes.DEFAULT_TYPE):
+    if not GROUP_CHAT_ID:
+        return
+    from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+    qi = _pick_new(last_quiz, int(GROUP_CHAT_ID), len(QUIZ))
+    q = QUIZ[qi]
+    kb = [[InlineKeyboardButton(o, callback_data=f"quiz:{i}:{q['a']}:{qi}")] for i, o in enumerate(q["opts"])]
+    try:
+        await context.bot.send_message(int(GROUP_CHAT_ID),
+            f"❓ *Daily Quiz {qi+1}*\n\n{q['q']}\nTap the correct answer:",
+            reply_markup=InlineKeyboardMarkup(kb), parse_mode=ParseMode.MARKDOWN)
+    except Exception as e:
+        log.warning("daily quiz failed: %s", e)
+
+async def daily_idiom_job(context: ContextTypes.DEFAULT_TYPE):
+    if not GROUP_CHAT_ID:
+        return
+    i = _pick_new(last_idiom, int(GROUP_CHAT_ID), len(IDIOMS))
+    phrase, meaning = IDIOMS[i]
+    try:
+        await context.bot.send_message(int(GROUP_CHAT_ID),
+            f"💡 *Idiom of the Day: {phrase}*\n\n{meaning}",
+            parse_mode=ParseMode.MARKDOWN)
+    except Exception as e:
+        log.warning("daily idiom failed: %s", e)
+
+async def daily_ielts_job(context: ContextTypes.DEFAULT_TYPE):
+    if not GROUP_CHAT_ID:
+        return
+    i = _pick_new(last_ielts, int(GROUP_CHAT_ID), len(IELTS_WORDS))
+    w, meaning, ex = IELTS_WORDS[i]
+    try:
+        await context.bot.send_message(int(GROUP_CHAT_ID),
+            f"🎯 *IELTS Word of the Day: {w}*\n\nMeaning: {meaning}\nExample: _{ex}_\n\nTap /ielts for vocabulary, quiz and tips.",
+            parse_mode=ParseMode.MARKDOWN)
+    except Exception as e:
+        log.warning("daily ielts failed: %s", e)
+
+async def daily_lesson_job(context: ContextTypes.DEFAULT_TYPE):
+    if not GROUP_CHAT_ID:
+        return
+    lines = ["📚 *Today's Lesson - The English Pk*\n", "Learn step by step, every day.\n",
+             "📚 Live Classes on Google Meet (Paid):\n"
+             "Beginner / Basic: Rs. 3,000\nIntermediate: Rs. 4,000\nAdvanced: Rs. 5,000\n"
+             "Contact the admin to join.\n"]
+    for name, url in SOCIAL_LINKS.items():
+        if url:
+            lines.append(f"{name}: {url}")
+    try:
+        await context.bot.send_message(int(GROUP_CHAT_ID), "\n".join(lines), parse_mode=ParseMode.MARKDOWN)
+    except Exception as e:
+        log.warning("daily lesson failed: %s", e)
+
 def main():
     if not TOKEN:
         raise SystemExit("Set TELEGRAM_BOT_TOKEN env var first. See README.md")
@@ -511,18 +674,24 @@ def main():
     app.add_handler(CommandHandler("word", word_cmd))
     app.add_handler(CommandHandler("words", words_cmd))
     app.add_handler(CommandHandler("quiz", quiz_cmd))
+    app.add_handler(CommandHandler("ielts", ielts_cmd))
     app.add_handler(CommandHandler("lesson", lesson_cmd))
     app.add_handler(CommandHandler("warn", warn_cmd))
     app.add_handler(CommandHandler("mute", mute_cmd))
     app.add_handler(CommandHandler("unmute", unmute_cmd))
     app.add_handler(CommandHandler("ban", ban_cmd))
     app.add_handler(CommandHandler("unban", unban_cmd))
-    app.add_handler(CallbackQueryHandler(quiz_answer, pattern=r"^(quiz|word):"))
+    app.add_handler(CallbackQueryHandler(quiz_answer, pattern=r"^(quiz|word|ielts|ieltsq):"))
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, welcome))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.GROUPS, moderate))
     if GROUP_CHAT_ID and app.job_queue:
         app.job_queue.run_daily(daily_word_job, time=dtime(hour=9, minute=0, tzinfo=PKT), name="daily-word")
-        log.info("Daily word scheduled 9:00 AM PKT for %s", GROUP_CHAT_ID)
+        app.job_queue.run_daily(daily_grammar_job, time=dtime(hour=12, minute=0, tzinfo=PKT), name="daily-grammar")
+        app.job_queue.run_daily(daily_quiz_job, time=dtime(hour=15, minute=0, tzinfo=PKT), name="daily-quiz")
+        app.job_queue.run_daily(daily_ielts_job, time=dtime(hour=16, minute=0, tzinfo=PKT), name="daily-ielts")
+        app.job_queue.run_daily(daily_idiom_job, time=dtime(hour=18, minute=0, tzinfo=PKT), name="daily-idiom")
+        app.job_queue.run_daily(daily_lesson_job, time=dtime(hour=19, minute=30, tzinfo=PKT), name="daily-lesson")
+        log.info("Daily posts scheduled for %s: word 9:00, grammar 12:00, quiz 15:00, idiom 18:00, lesson 19:30 PKT", GROUP_CHAT_ID)
     log.info("Bot running... add it to your group as Admin.")
     if WEBHOOK_URL:
         log.info("Webhook mode: %s", WEBHOOK_URL)
