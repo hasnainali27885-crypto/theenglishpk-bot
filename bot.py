@@ -681,7 +681,7 @@ def main():
     app.add_handler(CommandHandler("unmute", unmute_cmd))
     app.add_handler(CommandHandler("ban", ban_cmd))
     app.add_handler(CommandHandler("unban", unban_cmd))
-    app.add_handler(CallbackQueryHandler(quiz_answer, pattern=r"^(quiz|word|ielts|ieltsq):"))
+    app.add_handler(CallbackQueryHandler(quiz_answer, pattern=r"^(quiz|word|ielts|ieltsq)"))
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, welcome))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.GROUPS, moderate))
     if GROUP_CHAT_ID and app.job_queue:
